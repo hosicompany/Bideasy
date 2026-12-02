@@ -157,7 +157,14 @@ def bid_detail_page(bid_no: str, request: Request, db: Session = Depends(get_db)
         "site_url": SITE_URL,
         "api_base": API_BASE,
     }
-    return templates.TemplateResponse("bid_detail.html", ctx, status_code=200 if notice else 404)
+    # 공고 상세는 전 로봇에 noindex(애드센스 재검토 2026-12). meta 와 헤더를 맞춘다.
+    _bid_robots = {"X-Robots-Tag": "noindex, follow"}
+    return templates.TemplateResponse(
+        "bid_detail.html",
+        ctx,
+        status_code=200 if notice else 404,
+        headers=_bid_robots,
+    )
 
 
 @router.get("/search", response_class=HTMLResponse)
@@ -273,8 +280,7 @@ def share_calc_image(ct: str | None = None, basic: str | None = None,
 
 @router.get("/robots.txt", response_class=PlainTextResponse)
 def robots():
-    # robots.txt 의 Sitemap 은 모든 검색엔진이 읽는다 — 공고(/bid/*)가 빠진 구글용만 알린다.
-    # 네이버는 서치어드바이저에 등록한 /sitemap.xml(공고 포함)을 그대로 읽는다(2026-11 애드센스 재검토).
+    # robots.txt 의 Sitemap 은 모든 검색엔진이 읽는다 — 공고(/bid/*) 제외 인덱스만 알린다.
     return f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap-google.xml\n"
 
 
@@ -307,23 +313,21 @@ def _notice_page_count(db: Session, now: datetime) -> int:
 
 
 @router.get("/sitemap.xml")
-def sitemap_index(db: Session = Depends(get_db)):
-    """sitemap 인덱스 — 정적·블로그·공고(5,000건 단위 분할) 파일을 가리킨다.
+def sitemap_index():
+    """서치어드바이저·구글 공통 인덱스 — 정적·블로그만(애드센스 재검토 2026-12).
 
-    이전 구현은 단일 urlset 에 진행중 공고 50건만 실었다(문서상 기대치는 5,000건).
-    진행중 공고 전량을 색인 대상으로 노출하기 위해 인덱스 구조로 전환한다.
-    ⚠️ 네이버 서치어드바이저에 등록된 URL 이다 — 공고를 빼지 말 것(구글용은 /sitemap-google.xml).
+    `/sitemap-notices-*.xml` 엔드포인트는 그대로 두되 인덱스에서 참조하지 않는다.
     """
-    return _sitemap_index(_BASE_SITEMAPS + [
-        f"/sitemap-notices-{page}.xml"
-        for page in range(1, _notice_page_count(db, _current_naive_kst()) + 1)
-    ])
+    return _base_sitemap_index()
 
 
 @router.get("/sitemap-google.xml")
 def sitemap_google():
-    """구글용 인덱스 — 공고(/bid/*)를 뺀다. 공고 상세는 googlebot noindex 라 구글에 알리지 않는다.
-    네이버(서치어드바이저 등록 URL = /sitemap.xml)는 공고를 포함한 그대로 둔다."""
+    """robots.txt 가 가리키는 인덱스 — /sitemap.xml 과 동일(정적+블로그)."""
+    return _base_sitemap_index()
+
+
+def _base_sitemap_index() -> Response:
     return _sitemap_index(_BASE_SITEMAPS)
 
 

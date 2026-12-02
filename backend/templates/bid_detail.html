@@ -7,9 +7,8 @@
   <title>{{ title }} - BidEasy 입찰공고</title>
   <meta name="description" content="{{ contract_type_label }} 입찰공고 · {{ organization or '공고기관' }}{% if region %} · {{ region }}{% endif %} · 기초금액 {{ "{:,}".format(basic_price) }}원. 투찰가 계산·AI 분석은 BidEasy.">
   <link rel="canonical" href="{{ site_url }}/bid/{{ bid_no }}">
-  {# 공고 상세는 나라장터 공공데이터를 옮긴 페이지라 구글엔 색인하지 않는다(애드센스 '가치가 별로 없는 콘텐츠' 대응, 2026-11).
-     네이버 유입은 유지하려고 googlebot 에만 건다. #}
-  {% if not found %}<meta name="robots" content="noindex">{% else %}<meta name="googlebot" content="noindex, follow">{% endif %}
+  {# 공고 상세는 나라장터 공공데이터를 옮긴 페이지라 검색 색인하지 않는다(애드센스 재검토). #}
+  <meta name="robots" content="noindex, follow">
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="{{ title }} - BidEasy">

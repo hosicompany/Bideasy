@@ -1,5 +1,6 @@
 """동적 sitemap의 구조·공고 선택 순서와 XML 메타데이터 회귀 테스트."""
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from xml.etree import ElementTree
 
 from app.api.v1.endpoints import pages
@@ -25,6 +26,10 @@ STATIC_URLS = [
     "https://bideasy.kr/privacy",
     "https://bideasy.kr/terms",
     "https://bideasy.kr/diagnose",
+]
+_BASE_INDEX_CHILDREN = [
+    "https://bideasy.kr/sitemap-static.xml",
+    "https://bideasy.kr/sitemap-blog.xml",
 ]
 
 
@@ -96,11 +101,9 @@ def test_current_naive_kst_converts_aware_instant_and_removes_timezone():
     assert result.tzinfo is None
 
 
-def test_sitemap_index_lists_static_blog_and_chunked_notice_children(
-    client, db_session, monkeypatch
-):
+def test_sitemap_index_lists_only_static_and_blog(client, db_session, monkeypatch):
+    """애드센스 재검토: /sitemap.xml 에 공고 청크를 넣지 않는다."""
     now_kst = datetime(2026, 7, 16, 9, 0)
-    # Two full chunks + 1 → 3 notice sitemaps.
     monkeypatch.setattr(pages, "SITEMAP_CHUNK", 4)
     _seed_active_notices(db_session, 9, now_kst=now_kst)
     monkeypatch.setattr(pages, "_current_naive_kst", lambda: now_kst)
@@ -108,28 +111,17 @@ def test_sitemap_index_lists_static_blog_and_chunked_notice_children(
     response = client.get("/sitemap.xml")
 
     assert response.status_code == 200
-    assert _child_sitemaps(response) == [
-        "https://bideasy.kr/sitemap-static.xml",
-        "https://bideasy.kr/sitemap-blog.xml",
-        "https://bideasy.kr/sitemap-notices-1.xml",
-        "https://bideasy.kr/sitemap-notices-2.xml",
-        "https://bideasy.kr/sitemap-notices-3.xml",
-    ]
+    assert _child_sitemaps(response) == _BASE_INDEX_CHILDREN
+    assert "sitemap-notices" not in response.text
 
 
-def test_sitemap_index_keeps_one_notice_child_when_no_active_notices(
-    client, db_session, monkeypatch
-):
+def test_sitemap_index_unchanged_when_no_active_notices(client, db_session):
     db_session.query(models.Notice).delete()
     db_session.flush()
 
     response = client.get("/sitemap.xml")
 
-    assert _child_sitemaps(response) == [
-        "https://bideasy.kr/sitemap-static.xml",
-        "https://bideasy.kr/sitemap-blog.xml",
-        "https://bideasy.kr/sitemap-notices-1.xml",
-    ]
+    assert _child_sitemaps(response) == _BASE_INDEX_CHILDREN
 
 
 def test_sitemap_static_lists_public_pages(client):
@@ -207,16 +199,15 @@ def test_sitemaps_have_daily_shared_cache_headers(client):
         ), path
 
 
-def test_google_sitemap_excludes_notices_while_naver_index_keeps_them(client, db_session):
-    """구글용(/sitemap-google.xml)엔 공고가 없고, 네이버 등록 URL(/sitemap.xml)엔 그대로 있다.
-    robots.txt 는 모든 엔진이 읽으므로 구글용만 가리킨다."""
+def test_sitemap_xml_matches_google_index(client, db_session):
+    """등록·robots 가리키는 인덱스가 동일하다 — 정적+블로그만."""
     _seed_active_notices(db_session, 1, now_kst=_current_naive_kst())
 
     google = _child_sitemaps(client.get("/sitemap-google.xml"))
-    naver = _child_sitemaps(client.get("/sitemap.xml"))
+    primary = _child_sitemaps(client.get("/sitemap.xml"))
 
-    assert google == ["https://bideasy.kr/sitemap-static.xml", "https://bideasy.kr/sitemap-blog.xml"]
-    assert naver[:2] == google and naver[2:] == ["https://bideasy.kr/sitemap-notices-1.xml"]
+    assert primary == _BASE_INDEX_CHILDREN
+    assert google == primary
     robots = client.get("/robots.txt").text
     assert "Sitemap: https://bideasy.kr/sitemap-google.xml" in robots
     assert "Sitemap: https://bideasy.kr/sitemap.xml" not in robots
@@ -224,8 +215,6 @@ def test_google_sitemap_excludes_notices_while_naver_index_keeps_them(client, db
 
 def test_static_sitemap_pages_exist_as_files_or_routes():
     """사이트맵에 올린 정적 경로가 실제 파일(nginx try_files)이거나 백엔드 라우트여야 한다."""
-    from pathlib import Path
-
     html = Path(__file__).resolve().parents[2] / "infra" / "nginx" / "html"
     backend_routes = {"/search", "/lower-limits", "/a-value", "/blog"}  # /privacy 는 정적 privacy.html
     missing = [p for p in pages._SITEMAP_STATIC_PATHS
