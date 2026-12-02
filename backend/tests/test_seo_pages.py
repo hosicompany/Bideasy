@@ -92,10 +92,12 @@ def test_bid_page_returns_404_for_unknown_notice(client, db_session, no_remote_f
 
     # soft-404(200+noindex) 대신 실제 404 — purge 로 사라진 URL 을 색인에서 빼기 위함.
     assert response.status_code == 404
-    assert 'name="robots" content="noindex"' in response.text
+    assert '<meta name="googlebot" content="noindex, follow">' in response.text
+    assert 'name="robots" content="noindex"' not in response.text.lower()
+    assert response.headers.get("x-robots-tag") == "googlebot: noindex, follow"
 
 
-def test_bid_page_marks_closed_notice_but_keeps_it_indexable(
+def test_bid_page_google_noindex_only_closed_notice_still_indexable_by_others(
     client, db_session, frozen_now, no_remote_fetch
 ):
     db_session.query(models.Notice).delete()
@@ -106,7 +108,9 @@ def test_bid_page_marks_closed_notice_but_keeps_it_indexable(
 
     assert response.status_code == 200
     assert "마감된 공고" in response.text
-    assert 'name="robots" content="noindex"' not in response.text
+    assert '<meta name="googlebot" content="noindex, follow">' in response.text
+    assert 'name="robots" content="noindex"' not in response.text.lower()
+    assert response.headers.get("x-robots-tag") == "googlebot: noindex, follow"
 
 
 def test_bid_page_renders_active_notice_without_closed_notice(
@@ -126,18 +130,42 @@ def test_bid_page_renders_active_notice_without_closed_notice(
 def test_bid_page_is_noindex_for_google_only_and_hides_login_wall(
     client, db_session, frozen_now, no_remote_fetch
 ):
-    """공고 상세는 구글에만 색인 제외(애드센스 '가치가 별로 없는 콘텐츠' 대응) — 네이버 유입은 지킨다.
-    로그인을 닫았으므로 비로그인에게 '로그인하고 AI 분석' 막힌 버튼을 보이지 않는다."""
+    """공고 상세는 구글만 색인 제외 — 네이버(Yeti) 등 다른 로봇은 색인 가능."""
     db_session.query(models.Notice).delete()
     db_session.add(_notice("SSR-GBOT-200", days_left=5, title="구글 제외 공고"))
     db_session.flush()
 
-    html = client.get("/bid/SSR-GBOT-200").text
+    response = client.get("/bid/SSR-GBOT-200")
+    html = response.text
 
     assert '<meta name="googlebot" content="noindex, follow">' in html
-    assert 'name="robots" content="noindex"' not in html  # 네이버(Yeti) 등은 그대로 색인
+    assert 'name="robots" content="noindex"' not in html.lower()
+    assert response.headers.get("x-robots-tag") == "googlebot: noindex, follow"
     assert "로그인하고 AI 분석" not in html
     assert 'id="ai-card" style="display:none;"' in html
+
+
+def test_search_tool_page_has_no_noindex(client, db_session, frozen_now):
+    db_session.query(models.Notice).delete()
+    db_session.flush()
+    response = client.get("/search")
+    assert response.status_code == 200
+    assert 'name="robots" content="noindex"' not in response.text.lower()
+
+
+def test_homepage_static_html_has_no_noindex():
+    from pathlib import Path
+
+    index = (Path(__file__).resolve().parents[2] / "infra" / "nginx" / "html" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "noindex" not in index.lower()
+
+
+def test_blog_published_page_has_no_noindex(client):
+    response = client.get("/blog/a-value-guide")
+    assert response.status_code == 200
+    assert "noindex" not in response.text.lower()
 
 
 def test_static_unknown_paths_return_404_not_home():
