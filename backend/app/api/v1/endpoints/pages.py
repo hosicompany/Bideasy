@@ -157,8 +157,8 @@ def bid_detail_page(bid_no: str, request: Request, db: Session = Depends(get_db)
         "site_url": SITE_URL,
         "api_base": API_BASE,
     }
-    # 공고 상세는 전 로봇에 noindex(애드센스 재검토 2026-12). meta 와 헤더를 맞춘다.
-    _bid_robots = {"X-Robots-Tag": "noindex, follow"}
+    # 구글만 noindex — meta googlebot 과 동일하게 헤더도 user-agent 한정.
+    _bid_robots = {"X-Robots-Tag": "googlebot: noindex, follow"}
     return templates.TemplateResponse(
         "bid_detail.html",
         ctx,

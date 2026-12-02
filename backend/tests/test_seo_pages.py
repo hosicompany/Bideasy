@@ -92,11 +92,12 @@ def test_bid_page_returns_404_for_unknown_notice(client, db_session, no_remote_f
 
     # soft-404(200+noindex) 대신 실제 404 — purge 로 사라진 URL 을 색인에서 빼기 위함.
     assert response.status_code == 404
-    assert '<meta name="robots" content="noindex, follow">' in response.text
-    assert response.headers.get("x-robots-tag") == "noindex, follow"
+    assert '<meta name="googlebot" content="noindex, follow">' in response.text
+    assert 'name="robots" content="noindex"' not in response.text.lower()
+    assert response.headers.get("x-robots-tag") == "googlebot: noindex, follow"
 
 
-def test_bid_page_marks_closed_notice_with_noindex(
+def test_bid_page_google_noindex_only_closed_notice_still_indexable_by_others(
     client, db_session, frozen_now, no_remote_fetch
 ):
     db_session.query(models.Notice).delete()
@@ -107,8 +108,9 @@ def test_bid_page_marks_closed_notice_with_noindex(
 
     assert response.status_code == 200
     assert "마감된 공고" in response.text
-    assert '<meta name="robots" content="noindex, follow">' in response.text
-    assert response.headers.get("x-robots-tag") == "noindex, follow"
+    assert '<meta name="googlebot" content="noindex, follow">' in response.text
+    assert 'name="robots" content="noindex"' not in response.text.lower()
+    assert response.headers.get("x-robots-tag") == "googlebot: noindex, follow"
 
 
 def test_bid_page_renders_active_notice_without_closed_notice(
@@ -125,22 +127,30 @@ def test_bid_page_renders_active_notice_without_closed_notice(
     assert "마감된 공고" not in response.text
 
 
-def test_bid_page_is_noindex_for_all_robots_and_hides_login_wall(
+def test_bid_page_is_noindex_for_google_only_and_hides_login_wall(
     client, db_session, frozen_now, no_remote_fetch
 ):
-    """공고 상세는 전 로봇 noindex(애드센스 재검토). 로그인 벽 UI도 숨긴다."""
+    """공고 상세는 구글만 색인 제외 — 네이버(Yeti) 등 다른 로봇은 색인 가능."""
     db_session.query(models.Notice).delete()
-    db_session.add(_notice("SSR-GBOT-200", days_left=5, title="색인 제외 공고"))
+    db_session.add(_notice("SSR-GBOT-200", days_left=5, title="구글 제외 공고"))
     db_session.flush()
 
     response = client.get("/bid/SSR-GBOT-200")
     html = response.text
 
-    assert '<meta name="robots" content="noindex, follow">' in html
-    assert "googlebot" not in html.lower()
-    assert response.headers.get("x-robots-tag") == "noindex, follow"
+    assert '<meta name="googlebot" content="noindex, follow">' in html
+    assert 'name="robots" content="noindex"' not in html.lower()
+    assert response.headers.get("x-robots-tag") == "googlebot: noindex, follow"
     assert "로그인하고 AI 분석" not in html
     assert 'id="ai-card" style="display:none;"' in html
+
+
+def test_search_tool_page_has_no_noindex(client, db_session, frozen_now):
+    db_session.query(models.Notice).delete()
+    db_session.flush()
+    response = client.get("/search")
+    assert response.status_code == 200
+    assert 'name="robots" content="noindex"' not in response.text.lower()
 
 
 def test_homepage_static_html_has_no_noindex():
