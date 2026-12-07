@@ -28,6 +28,10 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
+# 소셜 로그인 직후 브라우저에만 알려 주는 값. 가입인지 로그인인지, 방법은 kakao/naver.
+# 요청이 끝나면 지워서 다음 요청과 섞이지 않게 해요.
+_GA4_AUTH: dict[int, str] = {}
+
 KAKAO_USER_INFO_URL = "https://kapi.kakao.com/v2/user/me"
 NAVER_USER_INFO_URL = "https://openapi.naver.com/v1/nid/me"
 
@@ -162,7 +166,25 @@ def _find_or_create_social_user(
         # 다만 소셜 가입 폼에는 광고 수신 동의 UI 가 없으므로 **광고 3종(D1/D3/D7)의
         # 대상은 되지 않는다** — 동의를 받은 적이 없으니 그게 맞다.
         _send_trial_welcome(db, user)
+    _GA4_AUTH[user.id] = "signup" if created else "login"
     return user
+
+
+def _consume_social_ga4_auth(user_id: int) -> str:
+    """방금 소셜 계정을 찾거나 만든 결과가 가입인지 로그인인지 꺼내요. 한 번만 쓸 수 있어요."""
+    return _GA4_AUTH.pop(user_id, "login")
+
+
+def _frontend_oauth_redirect(user: models.User, method: str) -> RedirectResponse:
+    """토큰과 함께, 가입/로그인 여부와 소셜 방법만 주소 조각에 실어 프론트로 보내요."""
+    jwt_token = create_token_for_user(user)
+    auth = _consume_social_ga4_auth(user.id)
+    if auth not in ("signup", "login"):
+        auth = "login"
+    if method not in ("kakao", "naver"):
+        method = "kakao"
+    fragment = urlencode({"token": jwt_token, "auth": auth, "method": method})
+    return RedirectResponse(f"{settings.FRONTEND_URL}/#{fragment}")
 
 
 @router.post("/register", response_model=user_schemas.UserResponse)
@@ -394,6 +416,7 @@ async def social_login(
     )
 
     access_token = create_token_for_user(user)
+    _consume_social_ga4_auth(user.id)
     logger.info(f"Social login: provider={payload.provider}, user_id={user.id}")
     return {"access_token": access_token, "token_type": "bearer"}
 
@@ -491,10 +514,9 @@ async def kakao_callback(code: str, state: str = "", db: Session = Depends(get_d
         attribution=_attribution_from_state(db, state_payload),
     )
 
-    jwt_token = create_token_for_user(user)
     logger.info(f"Kakao OAuth callback: user_id={user.id}")
     # 토큰을 URL fragment 로 전달 — 쿼리스트링과 달리 서버 액세스로그·Referer 에 남지 않음
-    return RedirectResponse(f"{settings.FRONTEND_URL}/#token={jwt_token}")
+    return _frontend_oauth_redirect(user, "kakao")
 
 
 @router.get("/callback/naver")
@@ -548,7 +570,6 @@ async def naver_callback(code: str, state: str, db: Session = Depends(get_db)):
         attribution=_attribution_from_state(db, state_payload),
     )
 
-    jwt_token = create_token_for_user(user)
     logger.info(f"Naver OAuth callback: user_id={user.id}")
     # 토큰을 URL fragment 로 전달 — 쿼리스트링과 달리 서버 액세스로그·Referer 에 남지 않음
-    return RedirectResponse(f"{settings.FRONTEND_URL}/#token={jwt_token}")
+    return _frontend_oauth_redirect(user, "naver")

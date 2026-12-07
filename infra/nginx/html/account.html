@@ -26,6 +26,7 @@
 
     gtag('config', 'G-V4ERRL0NH0');
   </script>
+  <script src="/assets/ga4.js?v=20261025"></script>
 </head>
 <body class="bd" data-theme="light">
   <div id="nav"></div>
@@ -79,6 +80,15 @@
     // message 는 URL 값이라 결제사 응답으로 인용하고 길이를 자른다(textContent — 스크립트 실행 없음).
     (function () {
       var q = new URLSearchParams(location.search), result = q.get('payment');
+      if (result === 'success' && window.bideasyGa4) {
+        window.bideasyGa4.send('purchase', {
+          transaction_id: q.get('transaction_id'),
+          value: q.get('value') || q.get('amount'),
+          plan: q.get('plan'),
+          currency: q.get('currency') || 'KRW',
+          is_trial: q.get('is_trial')
+        });
+      }
       if (result === 'success') BD.toast('결제가 완료됐어요');
       if (result !== 'fail') return;
       var box = document.getElementById('pay-result'), reason = (q.get('message') || '').slice(0, 80);
@@ -160,7 +170,14 @@
 
     async function cancelSubscription() {
       if (!confirm('자동 갱신을 해지할까요? 남은 기간은 그대로 사용할 수 있어요.')) return;
-      try { await api('/payments/subscribe/cancel', { method: 'POST' }); BD.toast('자동 갱신을 해지했어요'); loadSubscription(); }
+      try {
+        var data = await api('/payments/subscribe/cancel', { method: 'POST' });
+        if (data && data.newly_cancelled && (tier === 'pro' || tier === 'pro_plus') && window.bideasyGa4) {
+          window.bideasyGa4.send('subscription_cancel', { plan: tier });
+        }
+        BD.toast('자동 갱신을 해지했어요');
+        loadSubscription();
+      }
       catch (e) { BD.toast(e.message || '해지 실패', 'danger'); }
     }
 

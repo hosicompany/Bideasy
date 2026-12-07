@@ -28,7 +28,9 @@ from app.schemas.subscription import (
     MONTHLY_PRICES,
     ANNUAL_PRICES,
     TIER_DISPLAY_NAMES,
+    is_trial_active,
 )
+from app.services.ga4_funnel import purchase_success_params
 from app.core.security import get_current_user
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -47,6 +49,23 @@ _SUBSCRIPTION_PREFIXES = ("SUB_", "BILL_", "BILLR_", "PYP_", "PYPR_")
 def order_kind(order_id: str) -> str:
     """주문 유형 판정 단일 소스 (사용자·관리자 결제 내역 공용)."""
     return "subscription" if order_id.startswith(_SUBSCRIPTION_PREFIXES) else "points"
+
+
+def _plan_from_billing_order(order_id: str) -> str:
+    """주문번호에 들어 있는 짧은 플랜 코드를 pro / pro_plus 로 바꿔요."""
+    parts = (order_id or "").split("_")
+    if len(parts) >= 6:
+        return _CODE_TIER.get(parts[2], TIER_PRO)
+    return TIER_PRO
+
+
+def _account_purchase_redirect(order: models.PaymentOrder, plan: str, is_trial: int, status_code: int = 302):
+    """결제가 확정된 주문만 마이페이지로 보내요. 주소에는 플랜·금액·주문번호만 붙어요."""
+    params = purchase_success_params(order.order_id, int(order.amount), plan, is_trial)
+    url = f"{settings.FRONTEND_URL}/account?{urlencode(params)}"
+    if status_code == 303:
+        return RedirectResponse(url, status_code=303)
+    return RedirectResponse(url)
 
 
 @router.post("/create-order", response_model=payment_schemas.CreateOrderResponse)
@@ -483,6 +502,7 @@ def cancel_subscription(
 
     return {
         "success": True,
+        "newly_cancelled": was_auto,
         "message": "자동 갱신을 해지했어요. 만료일까지 계속 이용 가능합니다.",
         "expires_at": current_user.subscription_expires_at.isoformat()
         if current_user.subscription_expires_at else None,
@@ -678,8 +698,7 @@ async def billing_success(
         )
 
     if order.status == "CONFIRMED":
-        params = urlencode({"payment": "success", "amount": str(order.amount), "type": "billing"})
-        return RedirectResponse(f"{settings.FRONTEND_URL}/account?{params}")
+        return _account_purchase_redirect(order, _plan_from_billing_order(orderId), 0)
 
     user = db.query(models.User).filter(models.User.id == order.user_id).first()
     if not user:
@@ -740,6 +759,8 @@ async def billing_success(
         )
 
     # 3) 티어 적용 + 자동갱신 ON
+    # 체험 종료로 덮어쓰기 전에, 이번 결제가 체험 중 전환인지 남긴다.
+    ga_trial = 1 if is_trial_active(user) else 0
     days = _apply_subscription_after_charge(user, tier, is_annual, extend_from_existing=False)
     user.auto_renew = True
     # 결제 완료 → 진행 중이던 체험 종료 (유료 전환). trial_started_at 은 유지해
@@ -762,8 +783,7 @@ async def billing_success(
         cycle=user.billing_cycle,
         amount=order.amount,
     )
-    params = urlencode({"payment": "success", "amount": str(order.amount), "type": "billing"})
-    return RedirectResponse(f"{settings.FRONTEND_URL}/account?{params}")
+    return _account_purchase_redirect(order, tier, ga_trial)
 
 
 @router.get("/billing/fail")
@@ -908,8 +928,7 @@ async def payple_callback(request: Request, db: Session = Depends(get_db)):
     # 멱등성: 이미 확정된 주문이면 재청구 없이 성공 응답 (콜백 재전송/중복 POST 방어)
     if order.status == "CONFIRMED":
         logger.info(f"Payple callback: order already confirmed, skip recharge: {oid}")
-        params = urlencode({"payment": "success", "amount": str(order.amount), "type": "billing"})
-        return RedirectResponse(f"{settings.FRONTEND_URL}/account?{params}", status_code=303)
+        return _account_purchase_redirect(order, _plan_from_billing_order(oid), 0, status_code=303)
 
     # 콜백 진위 검증: 콜백에 가맹점 식별자(CST_ID)가 있으면 자사 값과 일치해야 함 (위조 콜백 차단)
     cb_cst_id = form.get("PCD_CST_ID")
@@ -974,6 +993,7 @@ async def payple_callback(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse(f"{settings.FRONTEND_URL}/account?payment=fail&message={msg}", status_code=303)
 
     # ── 첫 청구 성공 → 빌링키 저장 + 구독 적용 + CONFIRMED ──
+    ga_trial = 1 if is_trial_active(user) else 0
     user.billing_key = payer_id
     user.billing_provider = "payple"
     user.billing_card = payple_svc.card_display(form)
@@ -990,6 +1010,5 @@ async def payple_callback(request: Request, db: Session = Depends(get_db)):
 
     logger.info(f"Payple first charge confirmed: order={oid} user={user.id} tier={tier} days={days}")
     log_event("payple_first_charge", user_id=user.id, tier=tier, cycle=user.billing_cycle, amount=order.amount)
-    params = urlencode({"payment": "success", "amount": str(order.amount), "type": "billing"})
     # 303 See Other: POST 콜백 → GET /account 로 전환 (307 이면 메서드 유지돼 정적 /account 에 POST → nginx 405)
-    return RedirectResponse(f"{settings.FRONTEND_URL}/account?{params}", status_code=303)
+    return _account_purchase_redirect(order, tier, ga_trial, status_code=303)

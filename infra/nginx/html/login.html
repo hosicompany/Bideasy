@@ -26,6 +26,7 @@
 
     gtag('config', 'G-V4ERRL0NH0');
   </script>
+  <script src="/assets/ga4.js?v=20261025"></script>
 </head>
 <body class="bd" data-theme="light">
   <div class="bd-scroll" style="height:100vh;overflow-y:auto;overflow-x:hidden;">
@@ -99,6 +100,7 @@
         }
         var data = await resp.json();
         saveToken(data.access_token);
+        if (window.bideasyGa4) window.bideasyGa4.send('login', { method: 'email' });
         BD.toast('로그인됐어요');
         setTimeout(function () { location.href = redirectTarget(); }, 500);
       } catch (e) {
