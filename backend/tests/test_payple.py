@@ -133,8 +133,14 @@ def test_payple_callback_success_upgrades(payple_client, db_session):
             follow_redirects=False,
         )
     assert resp.status_code == 303, resp.text  # 303: POST 콜백 → GET /account (정적 POST 405 방지)
-    assert "payment=success" in resp.headers["location"]
-    assert "/account" in resp.headers["location"]
+    location = resp.headers["location"]
+    assert "payment=success" in location
+    assert "/account" in location
+    assert f"transaction_id={prep['order_id']}" in location
+    assert "plan=pro" in location
+    assert "currency=KRW" in location
+    assert "is_trial=0" in location
+    assert "test-payple@test.com" not in location
 
     db_session.expire_all()
     user = _get_payple_user(db_session)

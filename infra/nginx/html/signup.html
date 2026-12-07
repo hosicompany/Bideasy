@@ -26,6 +26,7 @@
 
     gtag('config', 'G-V4ERRL0NH0');
   </script>
+  <script src="/assets/ga4.js?v=20261025"></script>
 </head>
 <body class="bd" data-theme="light">
   <div class="bd-scroll" style="height:100vh;overflow-y:auto;overflow-x:hidden;">
@@ -139,6 +140,10 @@
           var t = await reg.text(); var msg = '회원가입에 실패했어요';
           try { var j = JSON.parse(t); if (j.detail) msg = j.detail; } catch (e) {}
           throw new Error(msg);
+        }
+        if (window.bideasyGa4) {
+          window.bideasyGa4.send('sign_up', { method: 'email' });
+          window.bideasyGa4.send('trial_start', { plan: 'pro' });
         }
         // 2) 자동 로그인 → 토큰
         var body = new URLSearchParams({ username: email, password: pw });

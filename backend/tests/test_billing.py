@@ -138,8 +138,14 @@ def test_billing_success_issues_charges_and_upgrades(billing_client, db_session)
         )
 
     assert resp.status_code in (302, 307)
-    assert "payment=success" in resp.headers["location"]
-    assert "/account" in resp.headers["location"]
+    location = resp.headers["location"]
+    assert "payment=success" in location
+    assert "/account" in location
+    assert f"transaction_id={prep['order_id']}" in location
+    assert "plan=pro" in location
+    assert "currency=KRW" in location
+    assert "is_trial=0" in location
+    assert "test-billing@test.com" not in location
 
     db_session.expire_all()
     user = _get_billing_user(db_session)
@@ -179,11 +185,20 @@ def test_billing_success_ends_active_trial(billing_client, db_session):
     ).json()
     with patch("app.api.v1.endpoints.payments.issue_billing_key", _fake_issue), \
          patch("app.api.v1.endpoints.payments.charge_billing_key", _fake_charge):
-        billing_client.get(
+        resp = billing_client.get(
             "/api/v1/payments/billing/success",
             params={"customerKey": prep["customer_key"], "authKey": "ak", "orderId": prep["order_id"]},
             follow_redirects=False,
         )
+    assert "is_trial=1" in resp.headers["location"]
+    assert "test-billing@test.com" not in resp.headers["location"]
+    replay = billing_client.get(
+        "/api/v1/payments/billing/success",
+        params={"customerKey": prep["customer_key"], "authKey": "ak", "orderId": prep["order_id"]},
+        follow_redirects=False,
+    )
+    assert "payment=success" in replay.headers["location"]
+    assert "is_trial=0" in replay.headers["location"]
 
     # /subscription 이 체험이 아닌 유료 활성으로 보고해야 함
     sub = billing_client.get("/api/v1/payments/subscription").json()
