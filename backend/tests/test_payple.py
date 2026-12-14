@@ -133,8 +133,25 @@ def test_payple_callback_success_upgrades(payple_client, db_session):
             follow_redirects=False,
         )
     assert resp.status_code == 303, resp.text  # 303: POST 콜백 → GET /account (정적 POST 405 방지)
-    assert "payment=success" in resp.headers["location"]
-    assert "/account" in resp.headers["location"]
+    location = resp.headers["location"]
+    from urllib.parse import parse_qs, urlparse
+    from app.services.ga4_funnel import hash_transaction_id
+
+    parsed = urlparse(location)
+    q = parse_qs(parsed.query)
+    assert parsed.path.endswith("/account")
+    assert q["payment"] == ["success"]
+    assert q["type"] == ["billing"]
+    assert q["amount"] == [str(prep["amount"])]
+    assert q["transaction_id"] == [hash_transaction_id(prep["order_id"])]
+    assert q["transaction_id"][0].startswith("tx_")
+    assert len(q["transaction_id"][0]) == 23
+    assert prep["order_id"] not in location
+    assert "PYP_" not in location
+    assert q["plan"] == ["pro"]
+    assert q["currency"] == ["KRW"]
+    assert q["is_trial"] == ["0"]
+    assert "test-payple@test.com" not in location
 
     db_session.expire_all()
     user = _get_payple_user(db_session)

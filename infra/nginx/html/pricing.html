@@ -33,6 +33,7 @@
 
     gtag('config', 'G-V4ERRL0NH0');
   </script>
+  <script src="/assets/ga4.js?v=20261025"></script>
 </head>
 <body class="bd" data-theme="light">
   <div id="nav"></div>
@@ -66,6 +67,13 @@
       { name: 'Pro', code: 'pro', m: 19900, a: 191000, tag: '🎉 런칭 기념가 · 14일 무료 체험', cta: '14일 무료 체험', pop: true, feats: ['Free의 모든 기능', 'AI 분석 일 50회', 'Deep Analysis (HWP·PDF 첨부)', '투찰가 검증 · 개찰 결과 추적'] },
       { name: 'Pro+', code: 'pro_plus', m: 39900, a: 383000, tag: '🎉 런칭 기념가 · 연 20% 할인', cta: 'Pro+ 시작', pop: false, feats: ['Pro의 모든 기능', 'AI 분석 무제한', '안전 투찰 가이드 (공사 입찰)'] }
     ];
+    if (window.bideasyGa4) {
+      TIERS.forEach(function (t) {
+        if (t.code === 'pro' || t.code === 'pro_plus') {
+          window.bideasyGa4.send('view_item_list', { plan: t.code, value: t.m, currency: 'KRW' });
+        }
+      });
+    }
     var COMPARE = [['투찰가 계산기', '무제한', '무제한', '무제한'], ['AI 공고 분석', '일 1회', '일 50회', '무제한'], ['Deep Analysis (첨부)', '—', '○', '○'], ['투찰가 검증 · 개찰 결과 추적', '—', '○', '○'], ['안전 투찰 가이드 (공사 입찰)', '—', '—', '○']];
 
     function hrefFor(t) {

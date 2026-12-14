@@ -27,6 +27,7 @@
 
     gtag('config', 'G-V4ERRL0NH0');
   </script>
+  <script src="/assets/ga4.js?v=20261025"></script>
 </head>
 <body class="bd" data-theme="light">
   <div style="border-bottom:1px solid var(--line);position:sticky;top:0;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(8px);z-index:10;">
@@ -125,6 +126,11 @@
       }
       document.getElementById('summary').innerHTML = html;
       document.getElementById('total').textContent = BD.won(first) + ' 원';
+      var checkoutKey = tier + ':' + first;
+      if (checkoutKey !== renderSummary.lastKey && window.bideasyGa4) {
+        renderSummary.lastKey = checkoutKey;
+        window.bideasyGa4.send('begin_checkout', { plan: tier, value: first, currency: 'KRW' });
+      }
     }
     document.querySelectorAll('#billing button').forEach(function (b) {
       b.addEventListener('click', function () { cycle = b.getAttribute('data-b') === 'a' ? 'annual' : 'monthly'; syncCycleButtons(); renderSummary(); });
@@ -163,7 +169,11 @@
     async function prepare(path) {
       var resp = await fetch(API_BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ tier: tier, billing_cycle: cycle }) });
       if (!resp.ok) { var t = await resp.text(); var msg = '주문 생성 실패'; try { var j = JSON.parse(t); if (j.detail) msg = j.detail; } catch (e) {} throw new Error(msg); }
-      return resp.json();
+      var prepared = await resp.json();
+      if (window.bideasyGa4) {
+        window.bideasyGa4.send('add_payment_info', { plan: tier, value: prepared.amount, currency: 'KRW' });
+      }
+      return prepared;
     }
 
     async function viaPayple() {

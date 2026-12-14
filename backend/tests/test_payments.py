@@ -204,6 +204,24 @@ class TestCancelSubscription:
         assert resp.status_code == 200
         assert resp.json()["success"] is True
 
+    def test_cancel_reports_newly_cancelled_once(self, pro_client, db_session):
+        """자동 갱신이 켜져 있을 때만 해지 이벤트를 한 번 만든다."""
+        from app.db import models
+
+        user = db_session.query(models.User).filter(models.User.email == "test-pro@test.com").first()
+        user.auto_renew = True
+        user.tier = "pro"
+        db_session.commit()
+
+        first = pro_client.post("/api/v1/payments/subscribe/cancel")
+        assert first.status_code == 200
+        assert first.json()["newly_cancelled"] is True
+        assert "test-pro@test.com" not in str(first.json())
+
+        second = pro_client.post("/api/v1/payments/subscribe/cancel")
+        assert second.status_code == 200
+        assert second.json()["newly_cancelled"] is False
+
 
 class TestPaymentHistory:
     """GET /api/v1/payments/history — 마이페이지 결제 내역"""
