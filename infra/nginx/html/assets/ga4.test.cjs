@@ -18,7 +18,7 @@ const cases = [
   ["begin_checkout", { plan: "pro", value: 19900, currency: "KRW" }, { plan: "pro", value: 19900, currency: "KRW" }],
   ["add_payment_info", { plan: "pro_plus", value: 383000, currency: "KRW" }, { plan: "pro_plus", value: 383000, currency: "KRW" }],
   ["purchase", {
-    transaction_id: "BILL_9_P_m_1_ab",
+    transaction_id: "tx_0123456789abcdef0123",
     value: 19900,
     plan: "pro",
     currency: "KRW",
@@ -28,7 +28,7 @@ const cases = [
     phone: "01012345678",
     business_number: "123-45-67890",
   }, {
-    transaction_id: "BILL_9_P_m_1_ab",
+    transaction_id: "tx_0123456789abcdef0123",
     value: 19900,
     plan: "pro",
     currency: "KRW",
@@ -54,7 +54,7 @@ assert.equal(ga4.buildEvent("begin_checkout", { plan: "free", value: 0, currency
 assert.equal(ga4.buildEvent("login", { method: "email", email: "a@b.com" }).params.email, undefined);
 
 const store = memory();
-const id = "PYP_3_PP_a_1_cd";
+const id = "tx_fedcba9876543210abcd";
 assert.equal(ga4.purchaseOnce(id, store), true);
 assert.equal(ga4.purchaseOnce(id, store), false);
 assert.equal(ga4.trialOnce(store), true);
@@ -82,5 +82,26 @@ assert.equal(seen.length, 1);
 assert.equal(seen[0].name, "purchase");
 assert.equal(seen[0].params.email, undefined);
 assert.equal(JSON.stringify(seen[0].params).includes("@"), false);
+assert.equal(sendStore.getItem("bideasy_ga4_purchase:" + id), "1");
+
+// event_callback 지원: gtag 호출 시 1회만 실행되고, gtag 없으면 즉시 실행된다.
+let cbCount = 0;
+let capturedCb = null;
+global.gtag = (kind, name, params) => {
+  seen.push({ kind, name, params });
+  capturedCb = params.event_callback;
+};
+assert.equal(ga4.send("login", { method: "kakao" }, { event_callback: () => { cbCount += 1; }, event_timeout: 1200 }), true);
+assert.equal(typeof capturedCb, "function");
+assert.equal(cbCount, 0);
+capturedCb();
+capturedCb();
+assert.equal(cbCount, 1);
+
+// gtag가 없으면 event_callback이 즉시 1회 호출된다.
+let missingGtagCb = 0;
+delete global.gtag;
+assert.equal(ga4.send("sign_up", { method: "naver" }, { event_callback: () => { missingGtagCb += 1; } }), true);
+assert.equal(missingGtagCb, 1);
 
 console.log("ga4 client ok");

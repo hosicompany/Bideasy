@@ -116,15 +116,38 @@
           try { history.replaceState(null, '', location.pathname); } catch (e) {}
           try { localStorage.setItem('access_token', token); localStorage.setItem('jwt', token); } catch (e) {}
           try { window.postMessage({ type: 'BIDEASY_TOKEN', token: token }, location.origin); } catch (e) {}
-          if (window.bideasyGa4 && (method === 'kakao' || method === 'naver')) {
-            if (auth === 'signup') {
-              window.bideasyGa4.send('sign_up', { method: method });
-              window.bideasyGa4.send('trial_start', { plan: 'pro' });
-            } else if (auth === 'login') {
-              window.bideasyGa4.send('login', { method: method });
-            }
+          var moved = false;
+          var timer = null;
+          function goDashboard() {
+            if (moved) return;
+            moved = true;
+            if (timer !== null) { clearTimeout(timer); timer = null; }
+            location.replace('/dashboard');
           }
-          location.replace('/dashboard');
+          var sent = 0;
+          var done = 0;
+          var queued = false;
+          function onSent() {
+            done += 1;
+            if (queued && done >= sent) goDashboard();
+          }
+          var gaOpts = { event_callback: onSent, event_timeout: 1200 };
+          try {
+            if (window.bideasyGa4 && (method === 'kakao' || method === 'naver')) {
+              if (auth === 'signup') {
+                if (window.bideasyGa4.send('sign_up', { method: method }, gaOpts)) sent += 1;
+                if (window.bideasyGa4.send('trial_start', { plan: 'pro' }, gaOpts)) sent += 1;
+              } else if (auth === 'login') {
+                if (window.bideasyGa4.send('login', { method: method }, gaOpts)) sent += 1;
+              }
+            }
+          } catch (e) {}
+          queued = true;
+          if (sent === 0 || done >= sent) {
+            goDashboard();
+          } else {
+            timer = setTimeout(goDashboard, 1200);
+          }
           return;
         }
         var err = new URLSearchParams(location.search).get('error');

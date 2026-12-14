@@ -139,12 +139,23 @@ def test_billing_success_issues_charges_and_upgrades(billing_client, db_session)
 
     assert resp.status_code in (302, 307)
     location = resp.headers["location"]
-    assert "payment=success" in location
-    assert "/account" in location
-    assert f"transaction_id={prep['order_id']}" in location
-    assert "plan=pro" in location
-    assert "currency=KRW" in location
-    assert "is_trial=0" in location
+    from urllib.parse import parse_qs, urlparse
+    from app.services.ga4_funnel import hash_transaction_id
+
+    parsed = urlparse(location)
+    q = parse_qs(parsed.query)
+    assert parsed.path.endswith("/account")
+    assert q["payment"] == ["success"]
+    assert q["type"] == ["billing"]
+    assert q["amount"] == [str(prep["amount"])]
+    assert q["transaction_id"] == [hash_transaction_id(prep["order_id"])]
+    assert q["transaction_id"][0].startswith("tx_")
+    assert len(q["transaction_id"][0]) == 23
+    assert prep["order_id"] not in location
+    assert "BILL_" not in location
+    assert q["plan"] == ["pro"]
+    assert q["currency"] == ["KRW"]
+    assert q["is_trial"] == ["0"]
     assert "test-billing@test.com" not in location
 
     db_session.expire_all()
@@ -192,6 +203,7 @@ def test_billing_success_ends_active_trial(billing_client, db_session):
         )
     assert "is_trial=1" in resp.headers["location"]
     assert "test-billing@test.com" not in resp.headers["location"]
+    assert prep["order_id"] not in resp.headers["location"]
     replay = billing_client.get(
         "/api/v1/payments/billing/success",
         params={"customerKey": prep["customer_key"], "authKey": "ak", "orderId": prep["order_id"]},
@@ -199,6 +211,11 @@ def test_billing_success_ends_active_trial(billing_client, db_session):
     )
     assert "payment=success" in replay.headers["location"]
     assert "is_trial=0" in replay.headers["location"]
+    from urllib.parse import parse_qs, urlparse
+
+    first_tx = parse_qs(urlparse(resp.headers["location"]).query)["transaction_id"]
+    replay_tx = parse_qs(urlparse(replay.headers["location"]).query)["transaction_id"]
+    assert first_tx == replay_tx
 
     # /subscription 이 체험이 아닌 유료 활성으로 보고해야 함
     sub = billing_client.get("/api/v1/payments/subscription").json()

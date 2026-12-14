@@ -75,18 +75,41 @@
   }
 
   // gtag 가 있으면 이벤트를 보내요. 구매·체험 시작은 저장소에 없을 때만.
-  // 입력: 이벤트 이름, 칸, 선택 저장소. 반환: 실제로 보냈으면 true.
-  function send(name, params, storage) {
+  // 입력: 이벤트 이름, 칸, 선택 저장소 또는 옵션({ event_callback, event_timeout, storage }). 반환: 실제로 보냈으면 true.
+  function send(name, params, storage, options) {
+    var store = storage;
+    var opts = options;
+    if (store && typeof store.getItem !== "function") {
+      opts = store;
+      store = opts.storage || null;
+    }
     var built = buildEvent(name, params);
     if (!built) return false;
-    var store = storage || browserStorage();
+    store = store || browserStorage();
     if (name === "purchase" && !purchaseOnce(built.params.transaction_id, store)) return false;
     if (name === "trial_start" && !trialOnce(store)) return false;
     var payload = {};
     for (var key in built.params) payload[key] = built.params[key];
     payload.transport_type = "beacon";
+    var cb = typeof opts === "function" ? opts : (opts && typeof opts.event_callback === "function" ? opts.event_callback : null);
+    var called = false;
+    function finish() {
+      if (called) return;
+      called = true;
+      if (cb) cb();
+    }
+    if (cb) {
+      payload.event_callback = finish;
+      if (opts && typeof opts.event_timeout === "number" && opts.event_timeout > 0) {
+        payload.event_timeout = opts.event_timeout;
+      }
+    }
     var host = typeof globalThis !== "undefined" ? globalThis : {};
-    if (typeof host.gtag === "function") host.gtag("event", built.name, payload);
+    if (typeof host.gtag === "function") {
+      host.gtag("event", built.name, payload);
+    } else if (cb) {
+      finish();
+    }
     return true;
   }
 

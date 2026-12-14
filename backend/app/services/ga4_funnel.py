@@ -4,6 +4,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+
+from app.core.config import settings
+
 # 이벤트마다 꼭 있어야 하는 칸. 이 목록에 없는 칸은 버려요.
 _REQUIRED: dict[str, frozenset[str]] = {
     "sign_up": frozenset({"method"}),
@@ -67,16 +72,30 @@ def build_event(name: str, params: dict | None) -> dict | None:
     return {"name": name, "params": cleaned}
 
 
+def hash_transaction_id(order_id: str) -> str | None:
+    """주문번호를 서버 비밀 키 기반 HMAC-SHA256 앞 20자리 hex('tx_' 접두사)로 바꿔요.
+
+    내부 사용자 ID가 들어 있는 원본 주문번호가 URL·GA4로 나가지 않도록 하고,
+    같은 주문번호에는 항상 같은 값을 돌려줘 주문당 1회 중복 방지를 유지해요.
+    """
+    cleaned = _transaction_id(order_id)
+    if cleaned is None:
+        return None
+    key = (settings.JWT_SECRET_KEY or "").encode("utf-8")
+    digest = hmac.new(key, cleaned.encode("utf-8"), hashlib.sha256).hexdigest()[:20]
+    return f"tx_{digest}"
+
+
 def purchase_success_params(order_id: str, amount: int, plan: str, is_trial: int) -> dict[str, str]:
     """결제가 확정된 뒤 마이페이지 주소에 붙일 칸을 만들어요.
 
     입력: 주문번호, 금액(원), 플랜(pro 또는 pro_plus), 체험 중 결제면 1 아니면 0.
-    반환: payment=success 와 금액·플랜·통화·주문번호·체험 여부. 이메일은 없어요.
+    반환: payment=success 와 금액·플랜·통화·해시된 transaction_id·체험 여부. 이메일·원본 주문번호는 없어요.
     """
     event = build_event(
         "purchase",
         {
-            "transaction_id": order_id,
+            "transaction_id": hash_transaction_id(order_id),
             "value": amount,
             "plan": plan,
             "currency": "KRW",
